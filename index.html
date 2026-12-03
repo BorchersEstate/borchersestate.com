@@ -134,7 +134,7 @@
         </div>
 
         <button type="submit">Send my inquiry</button>
-        <p class="fine">Submitting opens your email app to send your message to borchersestate@gmail.com. This website does not store form submissions. If you do not check either box above, we will not text you — we will reply by email or phone call instead. See our <a href="privacy.html">Privacy Policy</a> for details.</p>
+        <p class="fine">If you check a text box, sending saves your phone number and your choices. Your email app then opens so you can send your message to borchersestate@gmail.com. If you do not check either box above, we will not text you. We will reply by email or phone call instead. See our <a href="privacy.html">Privacy Policy</a> for details.</p>
       </form>
     </div>
   </section>
@@ -148,26 +148,86 @@
 </footer>
 
 <script>
-document.getElementById('contact-form').addEventListener('submit', function (e) {
-  e.preventDefault();
+(function () {
+  var SAVE_URL = 'https://app.synrgii.com/api/sites/signup';
+  var form = document.getElementById('contact-form');
+  var button = form.querySelector('button[type="submit"]');
+  var status = document.createElement('p');
+  status.className = 'fine';
+  status.setAttribute('role', 'status');
+  form.appendChild(status);
+
   var v = function (id) { return document.getElementById(id).value.trim(); };
-  var lines = [
-    'Name: ' + v('name'),
-    'Email: ' + v('email'),
-    'Phone: ' + (v('phone') || '—'),
-    'Property: ' + v('property'),
-    'Details: ' + (v('message') || '—'),
-    '',
-    'Text consent — inquiries/appointments: ' + (document.getElementById('consent-nonmarketing').checked ? 'YES' : 'No'),
-    'Text consent — marketing: ' + (document.getElementById('consent-marketing').checked ? 'YES' : 'No'),
-    '',
-    'Submitted from borchersestate.com contact form.'
-  ];
-  var subject = 'Land inquiry — ' + v('name') + ' — ' + v('property');
-  window.location.href = 'mailto:borchersestate@gmail.com'
-    + '?subject=' + encodeURIComponent(subject)
-    + '&body=' + encodeURIComponent(lines.join('\n'));
-});
+  var checked = function (id) { return document.getElementById(id).checked; };
+  var boxText = function (id) { return document.querySelector('label[for="' + id + '"] span').textContent.replace(/\s+/g, ' ').trim(); };
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var inquiry = checked('consent-nonmarketing');
+    var marketing = checked('consent-marketing');
+    var wantsTexts = inquiry || marketing;
+    var saved = false;
+
+    if (wantsTexts && !v('phone')) {
+      status.textContent = 'Add your phone number to get texts, or uncheck the text boxes.';
+      return;
+    }
+
+    if (wantsTexts) {
+      button.disabled = true;
+      status.textContent = 'Saving your text message choice...';
+      try {
+        var res = await fetch(SAVE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            site: 'borchers-estate',
+            phone: v('phone'),
+            inquiry_texts: inquiry,
+            marketing_texts: marketing,
+            inquiry_box_text: boxText('consent-nonmarketing'),
+            marketing_box_text: boxText('consent-marketing')
+          })
+        });
+        var out = await res.json();
+        saved = res.ok && out.ok === true && out.saved === true;
+        if (out.code === 'phone_invalid') {
+          status.textContent = 'Please check your phone number. Use a 10 digit US number.';
+          button.disabled = false;
+          return;
+        }
+      } catch (err) { saved = false; }
+      button.disabled = false;
+    }
+
+    var lines = [
+      'Name: ' + v('name'),
+      'Email: ' + v('email'),
+      'Phone: ' + (v('phone') || 'none'),
+      'Property: ' + v('property'),
+      'Details: ' + (v('message') || 'none'),
+      '',
+      'Text consent, inquiries and appointments: ' + (inquiry ? 'YES' : 'No'),
+      'Text consent, marketing: ' + (marketing ? 'YES' : 'No'),
+      'Text signup saved by the website: ' + (saved ? 'YES' : 'No'),
+      '',
+      'Submitted from borchersestate.com contact form.'
+    ];
+    var mail = 'mailto:borchersestate@gmail.com'
+      + '?subject=' + encodeURIComponent('Land inquiry: ' + v('name') + ', ' + v('property'))
+      + '&body=' + encodeURIComponent(lines.join('\n'));
+
+    status.textContent = !wantsTexts ? 'Send the email to finish. '
+      : saved ? 'Your text message choice is saved. Send the email to finish your inquiry. '
+      : 'We could not confirm that your text message choice was saved. You can try again, or send your inquiry by email. ';
+    var link = document.createElement('a');
+    link.href = mail;
+    link.textContent = 'Open my email';
+    status.appendChild(link);
+    window.location.href = mail;
+  });
+})();
 </script>
 </body>
 </html>
